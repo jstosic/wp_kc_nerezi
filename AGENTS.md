@@ -133,8 +133,9 @@ touching anything. Convention: secrets are **never** committed here or in git.
   **Result: 18 inserted (ids 402622–402639), dates verified 18/18 exact; `wp rewrite flush` done;
   Yoast backfill via `wp yoast index --skip-confirmation` (only 15 indexables were missing).**
 - **Guards caught 2 more re-posts** (same slug already on ris.mk, dates differ — same class as the
-  owner-excluded 3659/3834): `3862 predictable-network-interface-names` (ris.mk 2019-01-18, 4d later)
-  and `3868 steps-and-skips` (ris.mk 2019-04-17 08:28:44, ~4min later) → left skipped, 18 of 20 moved.
+  owner-excluded 3659/3834): `3862 predictable-network-interface-names` (ris.mk 2019-01-18, 4d later) and
+  `3868 steps-and-skips` (ris.mk 2019-04-17 08:28:44, ~4min later) → left skipped, 18 of 20 moved.
+  **Owner confirmed (2026-12-18): leave skipped.**
 - Spot checks 200: `/helpipa-standard-german-wikipedia/`, `/virtualbox-…-stack-overflow-2/`,
   `/piezoelectric-energy-harvesting/`.
 - Post-merge verify dump kept: `new_word:/tmp/ris-pre-merge.sql` also serves as the rollback anchor;
