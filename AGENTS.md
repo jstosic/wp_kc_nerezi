@@ -217,3 +217,20 @@ post on whichever is up, then run `syncwp` to reconcile. Look of nerezi.ris.mk =
 - WP admin local fallback (`jovan`): file on asusP5B `~/wp-local-fallback-jovan-nerezi.txt` — owner:
   copy into password manager, then `shred -u` it.
 - Keycloak client secret (`wordpress-nerezi`): wp-config constant on asusP5B + 0600 backup file on kozle; never in DB dumps/git/chat.
+
+## 2c. Phase 5b — sidebar buttons + landing-page parity — DONE 2026-12-18
+- nerezi sidebar missing `Log in` + `Advanced search` = widgets from plugins NOT present there:
+  **custom-meta-widget** + **category-wise-search** (widget placement had already been copied by
+  look-sync; only the plugins were missing). Both now active on nerezi.
+- **CRITICAL plugin gotcha:** stock `category-wise-search` uses `create_function()` (PHP <8) and
+  fatals on PHP 8.3. The VM copy is PATCHED (create_function line → closure). nerezi runs the copy
+  tarred from the VM. NEVER `wp plugin update` it on either side without re-applying the patch;
+  keep copies in sync: `ssh ris.mk "ssh jovan@192.168.122.240 'sudo tar -cf - -C <wp>/wp-content/plugins category-wise-search'" | ssh asusP5B 'sudo tar -xf - --numeric-owner --owner=33 --group=33 -C <wp>/wp-content/plugins/'`
+- Landing parity: `sticky_posts` (84 ids on ris.mk, includes some page ids — harmless) remapped to
+  nerezi ids by SLUG via `scripts/sticky-export.php` (VM) + `scripts/sticky-apply.php` (nerezi);
+  4 re-posted `-js` slugs mapped by exact post_date fallback (`scripts/sticky-fix4.php`) onto their
+  `-wikipedia-the-free-encyclopedia` twins (pre-fork posts share numeric ids on both sites anyway).
+- `blogname` deliberately never synced: ris.mk = "RIS …", nerezi = "NEREZI …" (orientation).
+- Verified: first sticky titles identical on both front pages; sidebar has Log in/Advanced search/
+  search; both sites 200. Note: `syncwp` does NOT sync plugins — the two widgets' plugins are now
+  part of the "look" and must exist on both sites by hand.
