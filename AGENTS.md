@@ -141,6 +141,71 @@ touching anything. Convention: secrets are **never** committed here or in git.
 - Post-merge verify dump kept: `new_word:/tmp/ris-pre-merge.sql` also serves as the rollback anchor;
   inserted posts deletable by id range if ever needed.
 
+## 2b. Phase 5 — full content sync + `syncwp` command — DONE 2026-12-18
+Goal (owner): both sites host identical content; either can serve during an outage of the other;
+post on whichever is up, then run `syncwp` to reconcile. Look of nerezi.ris.mk = look of ris.mk.
+
+### The command
+- `syncwp` (no args), installed on **this workstation**: entry `~/.local/bin/syncwp` → engine
+  `~/.local/share/syncwp/syncwp.sh` + `export-side.php` `insert-side.php` `look-export.php`
+  `look-import.php` (also archived in this repo `scripts/`). Must run where ssh keys to asusP5B
+  AND ris.mk→new_word exist (this laptop); each run logs to `/tmp/opencode/tempfiles/syncwp.XXXX/run.log`.
+- Flags: `--skip-files` (no uploads/theme transfer), `--skip-look` (no theme/menu/widget sync).
+
+### What it does (idempotent, additive — NEVER deletes or edits existing posts)
+1. Deploys its 4 PHP scripts to both sites (containers: `/tmp/` in web container; VM: `/tmp/syncwp/`).
+2. Inventories posts/pages (date+slug) and attachments (guid) on both sides; diffs by exact
+   `post_date` OR slug.
+3. Uploads files both ways: nerezi→ris `--skip-old-files` (additive, ris.mk wins), ris→nerezi
+   overwrite (ris.mk bytes canonical). `sudo tar --numeric-owner --owner=33 --group=33` on both
+   ends (uploads dirs are www-data-owned 775).
+4. Attachment posts inserted first (guard: `_wp_attached_file` exists as post AND file on disk),
+   then content posts (guard: exact post_date or slug). Authors by user_login, terms by name
+   (auto-created), dates/slug/status verbatim (`import`+`edit_date`), uploads URLs rewritten to
+   target host (+/wordpress path), guid rebuilt from target baseurl, `_thumbnail_id`/`post_parent`
+   remapped via persistent `/tmp/syncwp-idmap.json` on each target.
+5. Look sync (ris.mk → nerezi ONLY): gridsby + gridsby-child files copied (overwrites the Phase 2
+   PHP4-constructor patch — VM version already PHP 8.3-safe), then `look-import.php`: rebuilds nav
+   menus by name (items deleted/re-added, parents+order restored), applies theme_mods/widgets/
+   sidebars with menu term-id remapping, activates same theme. SSO/user/plugin options untouched.
+6. `wp rewrite flush` both ends + `wp yoast index` detached; final counts printed; FAIL lines shown.
+
+### First-run results (full sync, 2026-12-18)
+- Files: nerezi→ris.mk additive ok; ris.mk→nerezi 2.4 GB canonical copy ok.
+- Attachments: **2,035** attachment posts inserted on nerezi (rest skipped = already present).
+- Content: **6,710 of 6,762** inserted on nerezi (≈50 skipped as date/slug collisions = posts that
+  existed on both sites with slightly different dates pre-fork — by design, never duplicated).
+- Reverse: 2 posts + 17 attachments moved nerezi→ris.mk.
+- Look: gridsby + gridsby-child copied, look-import applied (87 options, menus `ris menu`(11) +
+  `NewMenu`(1) rebuilt, locations remapped, theme activated).
+- Final: **nerezi 6781 posts / 8 pages / 2207 atts vs ris.mk 6831 / 8 / 2212** — identical content
+  modulo the intended collision-skips. Spot checks 200: home (gridsby + menu), post, image file.
+
+### Gotchas found & fixed during first run (all now handled in the engine)
+- VM `/tmp/syncwp` arrived mode **764** (no +x) → www-data could not traverse it; every eval-file
+  said "does not exist". Deploy step now chmods 755 and self-tests www-data readability.
+- `/tmp/bundle.json` ownership collisions (jovan-rooted file blocks www-data writer and vice versa)
+  → export hard-fails on write error now; import uploads use separate `/tmp/bundle-in.json`; every
+  hop rm -f's the relay file first; local bundles checked non-empty before insert.
+- `wp_get_nav_menu_items(…, ARRAY_A)` returns **objects** on current WP → look-export/import cast
+  `(array)` explicitly.
+- One unreadable root-owned file under VM uploads made `tar -cf` exit 2 → all tars run via sudo.
+- The asusP5B↔kozle tunnel can silently wedge (ping fine, TCP stuck): ssh now uses
+  `ServerAliveInterval=10 ServerAliveCountMax=6 ConnectTimeout=15` everywhere; a wedged run dies in
+  ~60 s and the next `syncwp` resumes (everything idempotent).
+- kozle/VM clocks run ~65 min behind the workstation — timestamps in their `ls`/logs are misleading.
+- Never edit `syncwp.sh` while it runs (bash reads the file as it executes → corrupts later lines).
+
+### Known limits / gotchas
+- Attachment-less guard relies on `_wp_attached_file` uniqueness; re-uploaded identical filenames
+  under a different path insert as a second attachment (correct behavior).
+- If the same post is edited on BOTH sites between syncs, the FIRST inserted wins, edits after
+  that are not propagated (additive only). Re-posted copies with different dates on both sides
+  = both may appear (only exact date or slug collisions are skipped).
+- `pkill -f syncwp` self-matches the calling shell — use pgrep+kill by PID.
+- 2.4 GB uploads pipe through kozle; expect ~10–30 min first run, minutes afterwards (skip-existing).
+- Yoast runs detached (`/tmp/yoast-sync.log` on both sites) — check later if counts matter.
+
 ## 3. Emergency / rollback
 - SSO misbehaves: `docker exec -u www-data wordpress_web-server_1 php /var/tmp/wp-cli.phar plugin deactivate daggerhart-openid-connect-generic --allow-root --path=/var/www/html`
 - Local login while plugin active: `https://nerezi.ris.mk/wp-login.php?jovanlocal`

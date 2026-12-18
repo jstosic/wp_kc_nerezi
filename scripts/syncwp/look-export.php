@@ -25,6 +25,7 @@ foreach ( wp_get_nav_menus() as $mt ) {
 	$items = [];
 	$pos   = 0;
 	foreach ( (array) wp_get_nav_menu_items( $mt->term_id, [ 'output' => 'ARRAY_A', 'orderby' => 'menu_order', 'order' => 'ASC' ] ) as $it ) {
+		$it   = (array) $it; // some WP versions hand back objects regardless of output arg
 		$meta = [];
 		foreach ( get_post_meta( $it['ID'] ) as $k => $v ) {
 			$meta[ $k ] = $v[0];

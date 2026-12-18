@@ -26,8 +26,9 @@ foreach ( $b['menus'] as $menu ) {
 		continue;
 	}
 	$name2loc[ $menu['name'] ] = $mid;
-	foreach ( wp_get_nav_menu_items( $mid, [ 'output' => 'ARRAY_A' ] ) as $old ) {
-		wp_delete_post( $old['ID'], true );
+	foreach ( (array) wp_get_nav_menu_items( $mid ) as $old ) {
+		$old = (array) $old;
+		wp_delete_post( (int) $old['ID'], true );
 	}
 	$src2new = [];
 	foreach ( $menu['items'] as $it ) {           // pass 1: flat

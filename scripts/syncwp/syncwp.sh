@@ -23,12 +23,12 @@ exec > >(tee -a "$LOG") 2>&1
 echo "== syncwp $(date -Is) run dir $RUN =="
 
 WP_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SSH_A="ssh -o BatchMode=yes -o ClearAllForwardings=yes"
+SSH_A="ssh -o BatchMode=yes -o ClearAllForwardings=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=6 -o ConnectTimeout=15"
 NER_WP="docker exec -u www-data wordpress_web-server_1 php /var/tmp/wp-cli.phar --allow-root --skip-plugins --skip-themes --path=/var/www/html"
 RIS_WP="sudo -u www-data php8.3 /var/tmp/wp-cli.phar --allow-root --skip-plugins --skip-themes --path=/var/www/html/wordpress"
 
 # helper: run string on kozle's VM (new_word)
-ris_vm() { $SSH_A ris.mk "ssh -o BatchMode=yes jovan@192.168.122.240 $(printf '%q' "$1")"; }
+ris_vm() { $SSH_A ris.mk "ssh -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=6 -o ConnectTimeout=15 jovan@192.168.122.240 $(printf '%q' "$1")"; }
 
 # ---------- 0. deploy scripts ----------
 echo "-- deploy scripts"
@@ -44,9 +44,10 @@ mkdir -p /tmp/syncwp-relay
 scp -q -o BatchMode=yes -o ClearAllForwardings=yes \
   "$WP_SCRIPTS"/export-side.php "$WP_SCRIPTS"/insert-side.php \
   "$WP_SCRIPTS"/look-export.php "$WP_SCRIPTS"/look-import.php ris.mk:/tmp/ 2>/dev/null
-$SSH_A ris.mk 'mkdir -p /tmp/syncwp && mv /tmp/export-side.php /tmp/insert-side.php /tmp/look-export.php /tmp/look-import.php /tmp/syncwp/ &&
- scp -o BatchMode=yes -q /tmp/syncwp/*.php jovan@192.168.122.240:/tmp/syncwp/ 2>/dev/null ||
- { ssh -o BatchMode=yes jovan@192.168.122.240 "mkdir -p /tmp/syncwp"; scp -o BatchMode=yes -q /tmp/syncwp/*.php jovan@192.168.122.240:/tmp/syncwp/; }; echo ris-deployed'
+$SSH_A ris.mk 'mkdir -p /tmp/syncwp && chmod 755 /tmp/syncwp && mv /tmp/export-side.php /tmp/insert-side.php /tmp/look-export.php /tmp/look-import.php /tmp/syncwp/ &&
+ ssh -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=6 -o ConnectTimeout=15 jovan@192.168.122.240 "mkdir -p /tmp/syncwp && chmod 755 /tmp/syncwp" &&
+ scp -o BatchMode=yes -q /tmp/syncwp/*.php jovan@192.168.122.240:/tmp/syncwp/ &&
+ ssh -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=6 -o ConnectTimeout=15 jovan@192.168.122.240 "test -f /tmp/syncwp/insert-side.php && sudo -u www-data test -r /tmp/syncwp/insert-side.php" && echo ris-deployed'
 
 # ---------- 1. inventories (guid carries uploads path — no raw SQL needed) ----------
 echo "-- inventories"
@@ -95,10 +96,10 @@ PY
 # ---------- 3. uploads file sync (plain pipes; ris.mk bytes win on conflict) ----------
 if [[ $SKIP_FILES -eq 0 ]]; then
   echo "-- uploads: nerezi -> ris.mk (additive, existing kept)"
-  $SSH_A asusP5B 'tar -cf - -C /home/jovan/dockerapp/wordpress/wordpress/wp-content uploads' 2>/dev/null \
+  $SSH_A asusP5B 'sudo tar -cf - -C /home/jovan/dockerapp/wordpress/wordpress/wp-content uploads' 2>/dev/null \
     | $SSH_A ris.mk "ssh -T -o BatchMode=yes jovan@192.168.122.240 'sudo tar -xf - --skip-old-files --numeric-owner --owner=33 --group=33 -C /var/www/html/wordpress/wp-content/'" && echo ok || echo "WARN nerezi->ris files"
   echo "-- uploads: ris.mk -> nerezi (overwrite mode: canonical bytes)"
-  $SSH_A ris.mk "ssh -T -o BatchMode=yes jovan@192.168.122.240 'tar -cf - -C /var/www/html/wordpress/wp-content uploads'" 2>/dev/null \
+  $SSH_A ris.mk "ssh -T -o BatchMode=yes jovan@192.168.122.240 'sudo tar -cf - -C /var/www/html/wordpress/wp-content uploads'" 2>/dev/null \
     | $SSH_A asusP5B 'sudo tar -xf - --numeric-owner --owner=33 --group=33 -C /home/jovan/dockerapp/wordpress/wordpress/wp-content/' && echo ok || echo "WARN ris->nerezi files"
 fi
 
@@ -117,16 +118,17 @@ run_dir() { # ris2ner | ner2ris
     # export on source -> local
     if [[ $dir == ris2ner ]]; then
       scp -q -o BatchMode=yes "$part" ris.mk:/tmp/syncwp/ids.txt 2>/dev/null
-      $SSH_A ris.mk "scp -o BatchMode=yes -q /tmp/syncwp/ids.txt jovan@192.168.122.240:/tmp/ids.txt &&
-        ssh -o BatchMode=yes jovan@192.168.122.240 '$RIS_WP eval-file /tmp/syncwp/export-side.php /tmp/ids.txt /tmp/bundle.json' &&
-        scp -o BatchMode=yes -q jovan@192.168.122.240:/tmp/bundle.json /tmp/syncwp/bundle.json" >/dev/null
+      $SSH_A ris.mk "rm -f /tmp/syncwp/bundle.json && scp -o BatchMode=yes -q /tmp/syncwp/ids.txt jovan@192.168.122.240:/tmp/ids.txt &&
+        ssh -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=6 -o ConnectTimeout=15 jovan@192.168.122.240 'sudo rm -f /tmp/bundle.json && $RIS_WP eval-file /tmp/syncwp/export-side.php /tmp/ids.txt /tmp/bundle.json && test -s /tmp/bundle.json' &&
+        scp -o BatchMode=yes -q jovan@192.168.122.240:/tmp/bundle.json /tmp/syncwp/bundle.json" \
+        || echo "[$dir] chunk $n EXPORT FAILED"
       scp -q -o BatchMode=yes ris.mk:/tmp/syncwp/bundle.json "$RUN/bundle-$dir-$n.json" 2>/dev/null
     else
       scp -q -o BatchMode=yes "$part" asusP5B:/tmp/syncwp/ids.txt 2>/dev/null
-      $SSH_A asusP5B "docker cp /tmp/syncwp/ids.txt wordpress_web-server_1:/tmp/ids.txt >/dev/null &&
-        docker exec -u www-data wordpress_web-server_1 rm -f /tmp/bundle.json &&
+      $SSH_A asusP5B "rm -f /tmp/syncwp/bundle.json && docker cp /tmp/syncwp/ids.txt wordpress_web-server_1:/tmp/ids.txt >/dev/null &&
+        docker exec wordpress_web-server_1 rm -f /tmp/bundle.json &&
         docker exec -u www-data wordpress_web-server_1 php /var/tmp/wp-cli.phar --allow-root --skip-plugins --skip-themes --path=/var/www/html eval-file /tmp/export-side.php /tmp/ids.txt /tmp/bundle.json &&
-        docker cp wordpress_web-server_1:/tmp/bundle.json /tmp/syncwp/bundle.json" >/dev/null
+        docker cp wordpress_web-server_1:/tmp/bundle.json /tmp/syncwp/bundle.json"
       scp -q -o BatchMode=yes asusP5B:/tmp/syncwp/bundle.json "$RUN/bundle-$dir-$n.json" 2>/dev/null
     fi
     [[ -s "$RUN/bundle-$dir-$n.json" ]] || { echo "[$dir] chunk $n EXPORT MISSING"; continue; }
@@ -139,7 +141,7 @@ run_dir() { # ris2ner | ner2ris
     else
       scp -q -o BatchMode=yes "$RUN/bundle-$dir-$n.json" ris.mk:/tmp/syncwp/bundle.json 2>/dev/null
       $SSH_A ris.mk "scp -o BatchMode=yes -q /tmp/syncwp/bundle.json jovan@192.168.122.240:/tmp/bundle.json &&
-        ssh -o BatchMode=yes jovan@192.168.122.240 '$RIS_WP eval-file /tmp/syncwp/insert-side.php /tmp/bundle.json $SRC_HOST $DST_HOST_NAME content'" \
+        ssh -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=6 -o ConnectTimeout=15 jovan@192.168.122.240 '$RIS_WP eval-file /tmp/syncwp/insert-side.php /tmp/bundle.json $SRC_HOST $DST_HOST_NAME content'" \
         | tee -a "$RUN/insert-$dir.log" | grep -c '^OK ' | sed 's/^/  inserted: /'
     fi
     rm -f "$RUN/bundle-$dir-$n.json"
@@ -156,24 +158,26 @@ att_pass() { # ris2ner|ner2ris — attachments (files already synced in step 3)
   echo "-- attachment pass $dir: $(wc -l < "$ids") ids"
   if [[ $dir == ris2ner ]]; then
     scp -q -o BatchMode=yes "$ids" ris.mk:/tmp/syncwp/ids.txt 2>/dev/null
-    $SSH_A ris.mk "scp -o BatchMode=yes -q /tmp/syncwp/ids.txt jovan@192.168.122.240:/tmp/ids.txt &&
-      ssh -o BatchMode=yes jovan@192.168.122.240 '$RIS_WP eval-file /tmp/syncwp/export-side.php /tmp/ids.txt /tmp/bundle.json' &&
-      scp -o BatchMode=yes -q jovan@192.168.122.240:/tmp/bundle.json /tmp/syncwp/bundle.json" >/dev/null
+    $SSH_A ris.mk "rm -f /tmp/syncwp/bundle.json && scp -o BatchMode=yes -q /tmp/syncwp/ids.txt jovan@192.168.122.240:/tmp/ids.txt &&
+      ssh -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=6 -o ConnectTimeout=15 jovan@192.168.122.240 'sudo rm -f /tmp/bundle.json && $RIS_WP eval-file /tmp/syncwp/export-side.php /tmp/ids.txt /tmp/bundle.json && test -s /tmp/bundle.json' &&
+      scp -o BatchMode=yes -q jovan@192.168.122.240:/tmp/bundle.json /tmp/syncwp/bundle.json" || echo "[att $dir] EXPORT FAILED"
     scp -q -o BatchMode=yes ris.mk:/tmp/syncwp/bundle.json "$RUN/bundle-att-$dir.json" 2>/dev/null
+    [[ -s "$RUN/bundle-att-$dir.json" ]] || { echo "[att $dir] bundle missing/empty — skip"; return 0; }
     scp -q -o BatchMode=yes "$RUN/bundle-att-$dir.json" asusP5B:/tmp/syncwp/bundle.json 2>/dev/null
     $SSH_A asusP5B "docker cp /tmp/syncwp/bundle.json wordpress_web-server_1:/tmp/bundle.json >/dev/null &&
       docker exec -u www-data wordpress_web-server_1 php /var/tmp/wp-cli.phar --allow-root --skip-plugins --skip-themes --path=/var/www/html eval-file /tmp/insert-side.php /tmp/bundle.json $SRC_HOST $DST_HOST_NAME attachment" \
       | tee -a "$RUN/insert-$dir-att.log" | grep -cE '^OK ' | sed 's/^/  att-inserted(ner): /'
   else
     scp -q -o BatchMode=yes "$ids" asusP5B:/tmp/syncwp/ids.txt 2>/dev/null
-    $SSH_A asusP5B "docker cp /tmp/syncwp/ids.txt wordpress_web-server_1:/tmp/ids.txt >/dev/null &&
-      docker exec -u www-data wordpress_web-server_1 rm -f /tmp/bundle.json &&
+    $SSH_A asusP5B "rm -f /tmp/syncwp/bundle.json && docker cp /tmp/syncwp/ids.txt wordpress_web-server_1:/tmp/ids.txt >/dev/null &&
+      docker exec wordpress_web-server_1 rm -f /tmp/bundle.json &&
       docker exec -u www-data wordpress_web-server_1 php /var/tmp/wp-cli.phar --allow-root --skip-plugins --skip-themes --path=/var/www/html eval-file /tmp/export-side.php /tmp/ids.txt /tmp/bundle.json &&
-      docker cp wordpress_web-server_1:/tmp/bundle.json /tmp/syncwp/bundle.json" >/dev/null
+      docker cp wordpress_web-server_1:/tmp/bundle.json /tmp/syncwp/bundle.json" || echo "[att $dir] EXPORT FAILED (ner)"
     scp -q -o BatchMode=yes asusP5B:/tmp/syncwp/bundle.json "$RUN/bundle-att-$dir.json" 2>/dev/null
+    [[ -s "$RUN/bundle-att-$dir.json" ]] || { echo "[att $dir] bundle missing/empty — skip"; return 0; }
     scp -q -o BatchMode=yes "$RUN/bundle-att-$dir.json" ris.mk:/tmp/syncwp/bundle.json 2>/dev/null
-    $SSH_A ris.mk "scp -o BatchMode=yes -q /tmp/syncwp/bundle.json jovan@192.168.122.240:/tmp/bundle.json &&
-      ssh -o BatchMode=yes jovan@192.168.122.240 '$RIS_WP eval-file /tmp/syncwp/insert-side.php /tmp/bundle.json $SRC_HOST $DST_HOST_NAME attachment'" \
+    $SSH_A ris.mk "scp -o BatchMode=yes -q /tmp/syncwp/bundle.json jovan@192.168.122.240:/tmp/bundle-in.json &&
+      ssh -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=6 -o ConnectTimeout=15 jovan@192.168.122.240 '$RIS_WP eval-file /tmp/syncwp/insert-side.php /tmp/bundle-in.json $SRC_HOST $DST_HOST_NAME attachment'" \
       | tee -a "$RUN/insert-$dir-att.log" | grep -cE '^OK ' | sed 's/^/  att-inserted(ris): /'
   fi
   rm -f "$RUN"/bundle-att-*.json
@@ -186,11 +190,11 @@ att_pass ner2ris
 # ---------- 5. look sync (ris.mk -> nerezi only) ----------
 if [[ $SKIP_LOOK -eq 0 ]]; then
   echo "-- look sync ris.mk -> nerezi"
-  $SSH_A ris.mk "ssh -o BatchMode=yes jovan@192.168.122.240 '$RIS_WP eval-file /tmp/syncwp/look-export.php /tmp/look.json' &&
+  $SSH_A ris.mk "ssh -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=6 -o ConnectTimeout=15 jovan@192.168.122.240 '$RIS_WP eval-file /tmp/syncwp/look-export.php /tmp/look.json' &&
     scp -o BatchMode=yes -q jovan@192.168.122.240:/tmp/look.json /tmp/syncwp/look.json"
   scp -q -o BatchMode=yes ris.mk:/tmp/syncwp/look.json "$RUN/look.json" 2>/dev/null
   echo "-- theme files ris.mk -> nerezi (overwrite)"
-  $SSH_A ris.mk "ssh -T -o BatchMode=yes jovan@192.168.122.240 'tar -cf - -C /var/www/html/wordpress/wp-content/themes gridsby gridsby-child'" 2>/dev/null \
+  $SSH_A ris.mk "ssh -T -o BatchMode=yes jovan@192.168.122.240 'sudo tar -cf - -C /var/www/html/wordpress/wp-content/themes gridsby gridsby-child'" 2>/dev/null \
     | $SSH_A asusP5B 'sudo tar -xf - --numeric-owner --owner=33 --group=33 -C /home/jovan/dockerapp/wordpress/wordpress/wp-content/themes/' && echo themes-copied
   scp -q -o BatchMode=yes "$RUN/look.json" asusP5B:/tmp/syncwp/look.json 2>/dev/null
   $SSH_A asusP5B "docker cp /tmp/syncwp/look.json wordpress_web-server_1:/tmp/look.json >/dev/null &&
@@ -202,7 +206,7 @@ echo "-- final flush + yoast"
 $SSH_A asusP5B "$NER_WP rewrite flush" >/dev/null && echo ner-flushed
 ris_vm "$RIS_WP rewrite flush" >/dev/null && echo ris-flushed
 $SSH_A asusP5B "nohup bash -c 'docker exec -u www-data wordpress_web-server_1 php /var/tmp/wp-cli.phar --allow-root --path=/var/www/html yoast index --skip-confirmation > /tmp/yoast-sync.log 2>&1' >/dev/null 2>&1 & echo yoast-ner-started"
-$SSH_A ris.mk "ssh -o BatchMode=yes jovan@192.168.122.240 'nohup bash -c \"$RIS_WP yoast index --skip-confirmation > /tmp/yoast-sync.log 2>&1\" >/dev/null 2>&1 & echo yoast-ris-started'"
+$SSH_A ris.mk "ssh -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=6 -o ConnectTimeout=15 jovan@192.168.122.240 'nohup bash -c \"$RIS_WP yoast index --skip-confirmation > /tmp/yoast-sync.log 2>&1\" >/dev/null 2>&1 & echo yoast-ris-started'"
 echo "-- counts after:"
 printf "nerezi posts: %s  pages: %s  atts: %s\n" \
   "$($SSH_A asusP5B "$NER_WP post list --post_type=post --post_status=publish --format=count" 2>/dev/null)" \

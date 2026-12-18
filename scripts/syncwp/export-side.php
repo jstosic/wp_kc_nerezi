@@ -41,5 +41,7 @@ foreach ( $ids as $id ) {
 		'terms'        => $terms,
 	];
 }
-file_put_contents( $out, json_encode( $out_arr, JSON_UNESCAPED_UNICODE ) );
+if ( false === file_put_contents( $out, json_encode( $out_arr, JSON_UNESCAPED_UNICODE ) ) ) {
+	WP_CLI::error( "CANNOT WRITE $out (owner/permissions?)" );
+}
 echo 'exported ' . count( $out_arr ) . " -> $out\n";
