@@ -96,8 +96,30 @@ touching anything. Convention: secrets are **never** committed here or in git.
 - Health after: front 200 / 0 redirects / ~123 https links / 0 mixed-content, login 200, posts intact,
   cron events listed. `phpinfo.php`, `test.html`, `wp-settings.php.save` deleted.
 
-### Phase 3 — Keycloak SSO (wordpress-nerezi)
-_(log appended as executed)_
+### Phase 3 — Keycloak SSO (wordpress-nerezi) — DONE 2026-12-18
+- Keycloak client **`wordpress-nerezi`** in realm `ris` (id `ec9ba20c-1aa4-4a64-9ca7-b0e25e13cf32`),
+  confidential, standard flow; redirectUris `https://nerezi.ris.mk/wp-login.php` +
+  `https://nerezi.ris.mk/wp-admin/admin-ajax.php*`; `post.logout.redirect.uris=https://nerezi.ris.mk`.
+  Secret = hex(32B) via `secrets.token_hex`, only in the site wp-config.
+- WP user 1 renamed `jovan_word` → **`jovan`**, email `jovan@ris.mk` (authorship by ID untouched);
+  random fallback password → **`~/wp-local-fallback-jovan-nerezi.txt`** (0600, asusP5B home — no git).
+- Plugin `daggerhart-openid-connect-generic` **3.12.0** (same as ris.mk). wp-config `OIDC_*` constants
+  (issuer `https://sso.ris.mk/realms/ris` + 5 endpoints, client `wordpress-nerezi`); option
+  `openid_connect_generic_settings` copied from new_word (login_type=auto, create=0, link by username/email,
+  PKCE) with `redirect_uri=https://nerezi.ris.mk/wp-login.php`.
+- mu-plugin `oidc-local-backdoor.php` twin (`?jovanlocal` renders local form; LAN allowlist filters
+  dropped — container reaches sso.ris.mk publicly, cert verifies fine).
+- **E2E verified via Playwright** (throwaway realm user `e2etmp` + WP subscriber, deleted after):
+  login → KC sign-in → code flow → wp-admin dashboard ✓; logout → KC logout → returns to pinned
+  `https://nerezi.ris.mk` ✓; session teardown (fresh creds asked again) ✓.
+- Two gotchas solved: (1) KC auto-generated secret had special chars → naive wp-config rewrite silently
+  truncated (`unauthorized_client` at token exchange); fixed by hex-secret + Python line rewrite
+  (`const_len=64` verified). (2) DB was stuck at db_version **49752** (intermediate-era `update-db`) while
+  files need **64486** → every admin page forced "Database Update Required"; `wp core update-db` applied
+  the whole 6.x→7.2 schema for real. Admin pages now clean.
+- Docs: wp_keycloak repo (kozle) documents the twin client — commit `b88c1b6`.
+- KC admin API note: secret PUT path `/client-secret` is 404 on KC26 here — rotate via full client-rep
+  PUT with `secret` field. Bash gotcha: `UID` is readonly (use `USERID`).
 
 ### Phase 4 — migrate 20 posts → ris.mk (dates preserved)
 _(log appended as executed)_
