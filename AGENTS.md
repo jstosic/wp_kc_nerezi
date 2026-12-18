@@ -14,6 +14,9 @@ touching anything. Convention: secrets are **never** committed here or in git.
     (network `hauser_vpcbr`, web = 192.168.1.13).
 - wp-cli (installed this session): `/var/tmp/wp-cli.phar`, run as:
   `docker exec -u www-data wordpress_web-server_1 php /var/tmp/wp-cli.phar <cmd> --allow-root --path=/var/www/html`
+  (**`docker cp` the phar into the container after every rebuild**.)
+- Post-Phase-2 stack: WP 7.2 / PHP 8.3 / MySQL **8.0** (volume `wordpress_mysql-data-8`; old 5.7 volume kept).
+  Passwords: `~/dockerapp/wordpress/.env` (root) and `dbuser.pass` (app user) — both 0600, never in git.
 - Apache vhosts (host): `nerezi.duckdns.org*` and `nerezi.ris.mk*` (both `-le-ssl` pairs in
   `/etc/apache2/sites-available`, symlinked from sites-enabled). Both proxy catch-all → `:8085`,
   plus `/owncloud/` (8086) and `/transmission/` (9091) on the ris.mk twin; `<Location /> Require ip
@@ -45,14 +48,53 @@ touching anything. Convention: secrets are **never** committed here or in git.
 
 ## 2. Phase log
 
-### Phase 0 — backup & tooling
-_(log appended as executed)_
+### Phase 0 — backup & tooling — DONE 2026-12-18
+- `scripts/backup-wordpress.sh` on asusP5B; run tag **`20261218-pre`** → `~/dockerapp/wordpress/Backup/20261218-pre/`:
+  - `db.sql.gz` (mysqldump `--single-transaction`, "Dump completed" verified, 24 tables)
+  - `webroot.tar.gz` (1.8 GB, 14145 entries, gzip -t OK)
+  - `mysql-volume.tar.gz` (crash-consistent volume copy, gzip -t OK) + `SHA256SUMS`
+- wp-cli: `/var/tmp/wp-cli.phar` (host) + `docker cp`'d to `wordpress_web-server_1:/var/tmp/wp-cli.phar`.
+  **Re-copy after every container rebuild.** Helper alias used everywhere below:
+  `WP="docker exec -u www-data wordpress_web-server_1 php /var/tmp/wp-cli.phar --allow-root --path=/var/www/html"`
 
-### Phase 1 — domain switch → nerezi.ris.mk
-_(log appended as executed)_
+### Phase 1 — domain switch → nerezi.ris.mk — DONE 2026-12-18
+- `$WP search-replace "nerezi.duckdns.org" "nerezi.ris.mk"` → **3229 replacements** (dry-run matched).
+  home/siteurl now `https://nerezi.ris.mk`; `rewrite flush --hard`.
+- Deleted plugin **really-simple-ssl** here (was scheduled for Phase 2 anyway): with TLS terminated by the
+  host Apache it can only cause redirect loops (it 301'd http→https on every proxied request).
+- Verified from LAN (in fence): `https://nerezi.ris.mk/` → **200, 0 redirects**, all internal links on the new
+  domain, zero duckdns refs; legacy upload URLs `/wordpress/wp-content/uploads/...` still resolve 200 (via .htaccess).
+- Legacy `https://nerezi.duckdns.org/` still serves the same site (200) — untouched, canonical now points to ris.mk.
+- Known cosmetic leftovers: `sm_status` option (Smush cache) mentions old domain, regenerates; canonical on the
+  duckdns name shows http (vhost sends no X-Forwarded-Proto; duckdns vhost intentionally left untouched).
 
-### Phase 2 — modernization (PHP 8.3 / latest WP / MySQL 8.0 / hardening)
-_(log appended as executed)_
+### Phase 2 — modernization — DONE 2026-12-18
+- **Core 5.7.22 → 7.2** + **PHP 7.2.34 → 8.3.38** + **MySQL 5.7.41 → 8.0.32**, all on the same day.
+- PHP: `php.Dockerfile` rewritten (`FROM php:8.3-apache`, exts: mysqli pdo_mysql calendar exif gettext pcntl
+  shmop sockets sysv* mbstring gd zip intl; old kept as `php.Dockerfile.bak-72-20261218`). `docker-compose.yaml`:
+  `container_name:` pins added (compose v1 broke on `up`; use `docker compose` v2 from now on),
+  `image: mysql:8.0`, root pw now `${MYSQL_ROOT_PASSWORD}` from `.env` (0600; also `dbuser.pass` = app user pw).
+- **Core-update lesson (cost hours):** `wp core update` can't run on PHP 7.2 (WP 7.2 needs ≥7.4) and
+  wp-cli bootstrap dies on 5.7-under-8.3 deprecations → did **filesystem package replacement** from
+  `/tmp/wplast/wordpress`. Critical: replace **top-level *.php too** — old 5.7 `wp-settings.php` survived the
+  first rsync and pulled deleted 5.7 files (duplicate-class fatal `WP_Metadata_Lazyloader`). Verified with
+  `cmp` per file. Old dirs kept in `~/dockerapp/wordpress/quarantine-20261218/` + `wp-*.old-5722`.
+- **Sandbox pattern (recommended):** clone DB → `wordpress_test` + stage whole site at
+  `/var/tmp/wp72` inside the container; iterate there, apply the proven steps live. (Remember: app DB user
+  needs grants on the clone DB too.) `wordpress_test` dropped after use.
+- MySQL 8.0: fresh volume **`wordpress_mysql-data-8`** (old `wordpress_mysql-data` untouched = rollback),
+  dump imported, `jovan_word@192.168.1.13` recreated with **rotated password** (old exposed `Coshy…` gone;
+  stale `@192.168.1.210` user dropped). wp-config.php → owner www-data **0600**, DB_PASSWORD rotated.
+- Plugins: deleted the 9 prune-list + updated 15/15 (Yoast 16.4→29.1, CF7 5.4→6.2.6, ACF 5.9→6.8, NGG 3.11→4.8
+  …). **gridsby theme patched:** PHP4-style widget constructors renamed to `__construct()` in
+  `widgets/video-widget.php` + `widgets/contact-info.php` (required for PHP 8; works on old WP too).
+- **HTTPS finalization:** host `nerezi.ris.mk-le-ssl.conf` now sends `X-Forwarded-Proto/Port` (mod_headers) →
+  `is_ssl()` true in container → `site_url()` emits https (was silently http → mixed content; root cause was
+  core `set_url_scheme()` deriving scheme from `is_ssl()`). Also `search-replace http://nerezi.ris.mk →
+  https://…` (4 hits) + one `home/siteurl` fix-back. Legacy duckdns vhost left untouched.
+- Extra dumps: `Backup/20261218-pre-coreupdate/db.sql.gz`, `Backup/20261218-pre-mysql8/db.sql.gz`.
+- Health after: front 200 / 0 redirects / ~123 https links / 0 mixed-content, login 200, posts intact,
+  cron events listed. `phpinfo.php`, `test.html`, `wp-settings.php.save` deleted.
 
 ### Phase 3 — Keycloak SSO (wordpress-nerezi)
 _(log appended as executed)_
