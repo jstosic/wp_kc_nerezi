@@ -121,8 +121,24 @@ touching anything. Convention: secrets are **never** committed here or in git.
 - KC admin API note: secret PUT path `/client-secret` is 404 on KC26 here — rotate via full client-rep
   PUT with `secret` field. Bash gotcha: `UID` is readonly (use `USERID`).
 
-### Phase 4 — migrate 20 posts → ris.mk (dates preserved)
-_(log appended as executed)_
+### Phase 4 — migrate 20 posts → ris.mk (dates preserved) — DONE 2026-12-18
+- Pre-merge backup of the **ris.mk** DB: `new_word:~/backups-pre-merge/ris-pre-merge.sql` (209 MB).
+- Bundle: `export-posts.php` (wp eval-file) on asusP5B → 20 posts + meta (skips: `_edit_lock`,
+  `_edit_last`, `_yoast_wpseo_primary_category`, `ctx_ps_security`, `_bsf_post_type`, `_wp_old_slug`)
+  + category/tag by name → `posts20.json` (all `post`, `publish`, **zero attachments/uploads/imgs in any
+  of the 20** — no file transfer needed). Scripts archived in `scripts/`.
+- Insert: `insert-posts.php` on new_word — guards skip slug- or exact-date collisions; author → 1
+  (`jovan`); dates/slug/status preserved (`import`+`edit_date`); links `nerezi.ris.mk → https://ris.mk`;
+  terms by name (none needed creating — "Information" was not actually used by these 20).
+  **Result: 18 inserted (ids 402622–402639), dates verified 18/18 exact; `wp rewrite flush` done;
+  Yoast backfill via `wp yoast index --skip-confirmation` (only 15 indexables were missing).**
+- **Guards caught 2 more re-posts** (same slug already on ris.mk, dates differ — same class as the
+  owner-excluded 3659/3834): `3862 predictable-network-interface-names` (ris.mk 2019-01-18, 4d later)
+  and `3868 steps-and-skips` (ris.mk 2019-04-17 08:28:44, ~4min later) → left skipped, 18 of 20 moved.
+- Spot checks 200: `/helpipa-standard-german-wikipedia/`, `/virtualbox-…-stack-overflow-2/`,
+  `/piezoelectric-energy-harvesting/`.
+- Post-merge verify dump kept: `new_word:/tmp/ris-pre-merge.sql` also serves as the rollback anchor;
+  inserted posts deletable by id range if ever needed.
 
 ## 3. Emergency / rollback
 - SSO misbehaves: `docker exec -u www-data wordpress_web-server_1 php /var/tmp/wp-cli.phar plugin deactivate daggerhart-openid-connect-generic --allow-root --path=/var/www/html`

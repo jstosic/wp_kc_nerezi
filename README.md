@@ -20,3 +20,15 @@ Status, exact changes, rollback commands and the operational playbook: **AGENTS.
 | SSO off-switch (SSH) | `docker exec -u www-data wordpress_web-server_1 php /var/tmp/wp-cli.phar plugin deactivate daggerhart-openid-connect-generic` |
 | Stack | Docker compose in `~/dockerapp/wordpress` (web `:8085`, mysql `:3306` internal) |
 | Backups (pre-change) | `~/dockerapp/wordpress/Backup/` — DB dump + site tarball + volume copy, dated `20261218-pre*` |
+
+## Final state (all 4 phases done 2026-12-18)
+- Site: `https://nerezi.ris.mk` — WP 7.2 / PHP 8.3 / MySQL 8.0 / Maria-free modern stack, https clean
+  (LAN-fenced; legacy `nerezi.duckdns.org` still serves the same site).
+- SSO: login redirects to `https://sso.ris.mk` (realm `ris`, client `wordpress-nerezi`);
+  break-glass local form: `https://nerezi.ris.mk/wp-login.php?jovanlocal`.
+  Local admin `jovan`, fallback password: `~/wp-local-fallback-jovan-nerezi.txt` on asusP5B (0600).
+- Family accounts (astef, ivan) keep local passwords — unchanged (SSO only for realm users).
+- Posts: 18 of the 20 agreed posts migrated to `https://ris.mk` with original dates
+  (2 skipped: already re-posted there — see AGENTS.md Phase 4); zero content loss on either site.
+- Rollback anchors: asusP5B `~/dockerapp/wordpress/Backup/20261218-pre*` (+ old mysql volume),
+  new_word `~/backups-pre-merge/ris-pre-merge.sql`.
