@@ -262,6 +262,7 @@ Goal: 16 gallery posts (2024 Maldives → 2026 Vietnam) from NAS photo folders n
   12701…13129 published, titles `YYYY - Destination with GEAR`, pages 200, no fatals. `vietnam-a5pro` has
   only 12 images (folder was that small).
 - **Post-adjustment (user request 2026-12-20):** all 16 posts moved from Travel(75) to **Photos (term 4, child of Photography 56)** via `wp post update <id> --post_category=4`, and added to the `sticky_posts` option (now 100 ids = old 84 + these 16). Gotcha: piping JSON into `wp option update` needs `docker exec -i` (stdin!).
+: display fixed to site-standard 2x3 matrix — shortcode args now `images_per_page="6" number_of_columns="3"` (was 40 flat); pagination verified via `<post>/nggallery/page/N/` (NGG legacy rewrite).
 - **Pending:** user review of nerezi → on approval mirror files+galleries (same slugs/gids/order) to VM;
   posts ride along via `syncwp --skip-files`… note syncwp does NOT sync `wp_ngg_*` tables or gallery files —
   galleries are manual on both sides by design.
