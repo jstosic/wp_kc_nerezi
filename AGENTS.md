@@ -234,3 +234,33 @@ post on whichever is up, then run `syncwp` to reconcile. Look of nerezi.ris.mk =
 - Verified: first sticky titles identical on both front pages; sidebar has Log in/Advanced search/
   search; both sites 200. Note: `syncwp` does NOT sync plugins — the two widgets' plugins are now
   part of the "look" and must exist on both sites by hand.
+
+## Phase 6 — 2026 trip galleries (NextGEN) — 2026-12-20
+Goal: 16 gallery posts (2024 Maldives → 2026 Vietnam) from NAS photo folders named by camera gear,
+20–30 people-free photos each, on **nerezi.ris.mk first**; mirror to ris.mk (VM) only after user review.
+
+- **Pre-snapshot (mandatory before changes):** `~/dockerapp/wordpress/Backup/20261220-presnapshot/nerezi-db-20261220.sql.gz`
+  (asusP5B) + `/home/jovan/wp-snapshots-20261220/ris-mk-db-20261220.sql.gz` (VM). Dump via mysql container
+  (`-uroot -p"$MYSQL_ROOT_PASSWORD"`), gzip-tested, complete marker present.
+- **Selection pipeline** (scratch dirs under `/tmp/opencode/tempfiles/sheets-ws.*` + `pics2026.*` on asusP5B):
+  `sheets.py` samples ≤80 candidates/gallery → contact sheets → assistant visually picks →
+  `selections.tsv` (key, tile-idx) joined to `manifest.tsv` (full NAS path). 426 picks / 16 galleries.
+- **Processing:** `prepare_galleries.py` — long-edge 2560px LANCZOS, JPEG q85 progressive, EXIF/GPS stripped,
+  `exif_transpose` applied, clean names `<slug>-NNN.jpg`. NAS is mounted at `/disk5` on asusP5B (no SFTP).
+- **Gallery ID alignment (CRITICAL for sync):** new galleries got **gid 100–115 on nerezi** (100=maldives … 115=vietnam-s22u),
+  created via `wp ngg gallery create <slug> --author=jovan` then re-keyed to the fixed gid with SQL
+  (`update wp_ngg_gallery set gid=…` + matching `wp_ngg_pictures.galleryid`). When mirroring to the VM,
+  create in the SAME order/slugs and re-key to the SAME gids — `[ngg src="galleries" ids="<gid>" …]`
+  in post content only works if gids match on both sites. (Legacy: nerezi 1–27, VM ≤43 — 100+ is collision-free forever.)
+- **Deploy:** `deploy_galleries.sh <staging>` — copies slug dirs into `wp-content/gallery/` (owner 33:33, dirs 755 files 644),
+  creates+rekeys gallery, imports images (`wp ngg image import --filename=… --gallery=…`), publishes post
+  `[ngg src="galleries" ids="<gid>" display="basic_thumbnail" thumbnail_crop="0" images_per_page="40"]`
+  in category **Travel (term 75)**. Idempotent: re-run skips existing galleries/images/posts.
+  `wp ngg gallery create` REQUIRES `--author`; its stdout doesn't print the new gid reliably → look it up
+  via `select max(gid) … where name='<slug>'`.
+- **Result on nerezi:** 16 galleries gids 100–115 (426 images, thumbnails generated), posts
+  12701…13129 published, titles `YYYY - Destination with GEAR`, pages 200, no fatals. `vietnam-a5pro` has
+  only 12 images (folder was that small).
+- **Pending:** user review of nerezi → on approval mirror files+galleries (same slugs/gids/order) to VM;
+  posts ride along via `syncwp --skip-files`… note syncwp does NOT sync `wp_ngg_*` tables or gallery files —
+  galleries are manual on both sides by design.
