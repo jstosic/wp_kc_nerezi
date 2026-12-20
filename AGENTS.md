@@ -266,3 +266,20 @@ Goal: 16 gallery posts (2024 Maldives → 2026 Vietnam) from NAS photo folders n
 - **Pending:** user review of nerezi → on approval mirror files+galleries (same slugs/gids/order) to VM;
   posts ride along via `syncwp --skip-files`… note syncwp does NOT sync `wp_ngg_*` tables or gallery files —
   galleries are manual on both sides by design.
+
+### Phase 6b — legacy galleries 28-45 migrated VM→nerezi (2026-12-20)
+User reported 3 old posts (Велосипетска тура 9825, Галичица-Гога 9826, Подгоричко/Лабуништа 9923) missing images
+on nerezi: their `[ngg_images]/[ngg src]` shortcodes referenced gids 28-45 which existed only on the VM
+(nerezi DB had just legacy 1-27). Fixed via `migrate_ngg.py` scratch tool:
+- Copied `wp_ngg_gallery` + `wp_ngg_pictures` rows for gids 28-45 (18 galleries, 394 pictures) VM→nerezi
+  (SQL over `wp db query`, strings as CONVERT(UNHEX(...)) — quote-proof pattern).
+- **pid collision:** the new trip galleries had taken pids 1257-1682 on nerezi, colliding with legacy pids.
+  Imported VM pictures with **pid +50000** and rewrote `sortorder="…"` pid lists in nerezi post content
+  (posts 9825, 9826, 9823, 9813 fixed; old-style `[ngg src=…]` posts needed no rewrite).
+  `wp_ngg_pictures` AUTO_INCREMENT bumped past 65k; `wp_ngg_gallery` past 45.
+- Files tar-piped: `ssh ris.mk "ssh VM 'sudo tar -cf - -C <wp>/wp-content/gallery <dirs>'" | ssh asusP5B 'sudo tar -xf - --numeric-owner --owner=33 --group=33 -C <wp>/wp-content/gallery/'`
+- **Post IDs are NOT equal across the two sites for 2018-era posts** (VM 9825 = a revision row!) — always
+  match old posts by title/slug, never by ID.
+- gids 44 (amanita-muscaria) & 45 (gulabka) migrated too, so the VM's 2019 mushroom posts will render
+  correctly whenever syncwp carries them over.
+- Verified: all 11 previously-broken posts now render thumbnails on nerezi.
