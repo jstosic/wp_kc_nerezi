@@ -283,3 +283,22 @@ on nerezi: their `[ngg_images]/[ngg src]` shortcodes referenced gids 28-45 which
 - gids 44 (amanita-muscaria) & 45 (gulabka) migrated too, so the VM's 2019 mushroom posts will render
   correctly whenever syncwp carries them over.
 - Verified: all 11 previously-broken posts now render thumbnails on nerezi.
+
+### Phase 6c — trip galleries + posts mirrored nerezi→VM/ris.mk (2026-12-20, user-approved)
+Final content per gallery: 15×50 photos, Platanidia 70D=45 (folder total), Vietnam A5PRO=12 (all remaining
+folder frames are people shots). 762 images total. Selection: `selections.tsv` (round 1) + `selections2.tsv`
+(round 2, 331 adds) + manifests under the sheets scratch dirs (ephemeral /tmp).
+- Files: tar-piped `asusP5B:<wp>/wp-content/gallery/<16 slugs>` (incl. thumbs/) via workstation → VM tar -x
+  with `--numeric-owner --owner=33 --group=33` (2.7G tree).
+- DB (`mirror_vm.py`): wp_ngg_gallery rows 100-115 copied verbatim; wp_ngg_pictures copied with **pid +50000**
+  (VM legacy uses ~6..1655; nerezi trip pics live at ~1583+). VM AUTO_INCREMENT bumped past max pid, gallery AI=116.
+  Post shortcodes only reference gid → no content rewrite needed (gid parity = the whole point of the 100+ scheme).
+- 16 posts inserted on VM via direct SQL INSERT wp_posts (UNHEX CONVERT pattern) → new ids 402660-402675,
+  term_relationships to VM Photos term_taxonomy_id=4, guid rewritten to https://ris.mk/<slug>/, dates preserved
+  (Vietnam e-m5 mk3 stays latest → first on both front pages, verified).
+- **STICKY GOTCHA (self-inflicted, fixed):** initial sticky update mis-parsed the PHP serialized array
+  (regex caught array KEYS as post ids → 183-entry garbage list). Repaired via `sticky_repair.py`: rebuilt the
+  correct 100-id list by mapping nerezi's sticky ids → slugs → VM post ids (100/100 mapped).
+  Remember: PHP serialized int arrays are i:key;i:value; PAIRS — parse pairs, not singles.
+- Verified on ris.mk: per-gallery DB counts identical to nerezi, thumbnails 200, posts 200, front-page order
+  matches (Vietnam e-m5 mk3 first).
