@@ -316,3 +316,9 @@ clickable "Recent Posts".
 - Pagination URL form for the page is `/all-posts/page/2/` (bare `/all-posts/2/` 301s there).
 - Verified: home+/page/2/ contain only Photos posts; /all-posts/ + /all-posts/page/2/ show full history;
   sidebar title clickable; no fatals. NOT yet mirrored to the VM (mu-plugin + template + page) — mirror on request.
+
+### Phase 6e — pagination behavior mirrored to kozle/ris.mk (2026-12-21)
+Same mu-plugin + template + "All Posts" page (VM id 402676, slug all-posts, template page-allposts.php).
+- VM got its own full-history list (ris.mk/all-posts/) and Photos-only home paging; verified 200s + continuity.
+- FIX (VM-only bug, patched on BOTH sites): old WP on the VM calls widget_title with 1 arg -> closure must use
+  default params `function ($title, $instance = array(), $id_base = '')` (ArgumentCountError 500'd /all-posts/).
