@@ -302,3 +302,17 @@ folder frames are people shots). 762 images total. Selection: `selections.tsv` (
   Remember: PHP serialized int arrays are i:key;i:value; PAIRS — parse pairs, not singles.
 - Verified on ris.mk: per-gallery DB counts identical to nerezi, thumbnails 200, posts 200, front-page order
   matches (Vietnam e-m5 mk3 first).
+
+### Phase 6d — front page = Photos only; /all-posts/ history page (2026-12-21, nerezi only)
+User request: "Older posts" pagination must page through ONLY sticky/Photos posts; full history behind a
+clickable "Recent Posts".
+- `wp-content/mu-plugins/nerezi-archive.php` (NEW, survives theme updates):
+  * `pre_get_posts` on main query `is_home()` → `cat=` Photos term (by slug, id 4 on nerezi). Older-posts pages
+    therefore stay inside Photos.
+  * `widget_title` filter wraps the Recent-Posts widget title in `<a href="/all-posts/">`.
+- `themes/gridsby/page-allposts.php` (NEW, Template Name: All Posts): secondary WP_Query (all posts, 12/page,
+  no stickies) swapped into `$GLOBALS['wp_query']` so the theme's `gridsby_the_posts_navigation()` paginates it;
+  restored after. Page "All Posts" id 13480, slug `all-posts`, `_wp_page_template=page-allposts.php`.
+- Pagination URL form for the page is `/all-posts/page/2/` (bare `/all-posts/2/` 301s there).
+- Verified: home+/page/2/ contain only Photos posts; /all-posts/ + /all-posts/page/2/ show full history;
+  sidebar title clickable; no fatals. NOT yet mirrored to the VM (mu-plugin + template + page) — mirror on request.
